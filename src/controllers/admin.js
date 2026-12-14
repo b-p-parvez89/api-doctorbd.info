@@ -64,6 +64,23 @@ export async function stats(req, res) {
 
   const paid = payments.reduce((a, p) => a + (p.amount || 0), 0);
 
+  const now = new Date();
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  const week = new Date(day); week.setDate(week.getDate() - 6);
+  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  const [daily, weekly, monthly, byDoctor, byHospital] = await Promise.all([
+    Appointment.countDocuments({ createdAt: { $gte: day } }),
+    Appointment.countDocuments({ createdAt: { $gte: week } }),
+    Appointment.countDocuments({ createdAt: { $gte: month } }),
+    Appointment.aggregate([{ $match: { createdAt: { $gte: month } } }, { $group: { _id: "$doctor", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 20 }]),
+    Appointment.aggregate([{ $match: { createdAt: { $gte: month } } }, { $group: { _id: "$hospital", appointments: { $sum: 1 } } }, { $sort: { appointments: -1 } }, { $limit: 20 }]),
+  ]);
+  const [doctorDocs, hospitalDocs] = await Promise.all([
+    Doctor.find({ _id: { $in: byDoctor.map(x => x._id).filter(Boolean) } }).select("name specialty"),
+    Hospital.find({ _id: { $in: byHospital.map(x => x._id).filter(Boolean) } }).select("name"),
+  ]);
+  const doctorMap = new Map(doctorDocs.map(x => [String(x._id), x]));
+  const hospitalMap = new Map(hospitalDocs.map(x => [String(x._id), x]));
   res.json({
     users,
     doctors,
@@ -71,6 +88,9 @@ export async function stats(req, res) {
     appointments,
     completed,
     paid,
+    periods: { daily, weekly, monthly },
+    monthlyByDoctor: byDoctor.map(x => ({ doctor: doctorMap.get(String(x._id)), appointments: x.appointments })),
+    monthlyByHospital: byHospital.map(x => ({ hospital: hospitalMap.get(String(x._id)), appointments: x.appointments })),
   });
 }
 

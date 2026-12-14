@@ -122,6 +122,21 @@ export async function appointments(req, res) {
   });
 }
 
+export async function stats(req, res) {
+  const d = await own(req);
+  if (!d) return res.status(404).json({ message: 'Doctor profile not found' });
+  const now = new Date(); const day = new Date(now); day.setHours(0,0,0,0);
+  const week = new Date(day); week.setDate(week.getDate()-6);
+  const month = new Date(now.getFullYear(),now.getMonth(),1);
+  const [appointments,completed,pending,daily,weekly,monthly,patients] = await Promise.all([
+    Appointment.countDocuments({doctor:d._id}), Appointment.countDocuments({doctor:d._id,status:'completed'}),
+    Appointment.countDocuments({doctor:d._id,status:'waiting'}), Appointment.countDocuments({doctor:d._id,createdAt:{$gte:day}}),
+    Appointment.countDocuments({doctor:d._id,createdAt:{$gte:week}}), Appointment.countDocuments({doctor:d._id,createdAt:{$gte:month}}),
+    Appointment.distinct('patient',{doctor:d._id}),
+  ]);
+  res.json({appointments,completed,pending,patients:patients.length,periods:{daily,weekly,monthly}});
+}
+
 export async function updateAppointment(req, res) {
   const d = await own(req);
 

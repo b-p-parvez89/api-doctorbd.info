@@ -294,15 +294,26 @@ export async function stats(req, res) {
     Doctor.find({ hospitals: h._id }).select('_id name specialty'),
   ]);
 
+  const now = new Date(); const day = new Date(now); day.setHours(0,0,0,0);
+  const week = new Date(day); week.setDate(week.getDate()-6);
+  const month = new Date(now.getFullYear(),now.getMonth(),1);
+  const [daily,weekly,monthly] = await Promise.all([
+    Appointment.countDocuments({ ...filter, createdAt: { $gte: day } }),
+    Appointment.countDocuments({ ...filter, createdAt: { $gte: week } }),
+    Appointment.countDocuments({ ...filter, createdAt: { $gte: month } }),
+  ]);
   const doctorStats = await Promise.all(
     doctors.map(async d => ({
       doctor: d,
       appointments: await Appointment.countDocuments({ hospital: h._id, doctor: d._id }),
+      daily: await Appointment.countDocuments({ hospital: h._id, doctor: d._id, createdAt: { $gte: day } }),
+      weekly: await Appointment.countDocuments({ hospital: h._id, doctor: d._id, createdAt: { $gte: week } }),
+      monthly: await Appointment.countDocuments({ hospital: h._id, doctor: d._id, createdAt: { $gte: month } }),
       patients: (await Appointment.distinct('patient', { hospital: h._id, doctor: d._id })).length,
     }))
   );
 
-  res.json({ appointments, completed, pending, doctors: doctors.length, doctorStats });
+  res.json({ appointments, completed, pending, doctors: doctors.length, doctorStats, periods: { daily, weekly, monthly } });
 }
 
 export async function appointments(req, res) {

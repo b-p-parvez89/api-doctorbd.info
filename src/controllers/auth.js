@@ -8,6 +8,7 @@ import Doctor from "../models/Doctor.js";
 import { signUser } from "../utils/auth.js";
 import { uploadBuffer } from "../utils/cloudinary.js";
 import { sendSms } from "../utils/sms.js";
+import { sendEmail } from "../utils/email.js";
 
 
 /* =========================================================
@@ -22,6 +23,7 @@ const publicUser = (u) => ({
   role: u.role,
   avatar: u.avatar,
   phoneVerified: u.phoneVerified,
+  emailVerified: u.emailVerified,
 });
 
 
@@ -612,6 +614,13 @@ export async function login(req, res) {
       }
     }
 
+    if (user.role === "hospital") {
+      const hospital = await Hospital.findOne({ user: user._id }).select("verified");
+      if (!hospital?.verified) {
+        return res.status(403).json({ message: "Hospital account is waiting for administrator approval." });
+      }
+    }
+
 
     return res.json({
       token: signUser(user),
@@ -630,6 +639,67 @@ export async function login(req, res) {
   }
 }
 
+export async function requestPhoneLoginOtp(req, res) {
+  const phone = normalizePhone(req.body?.phone);
+  if (!phone) return res.status(400).json({ message: "Phone number is required" });
+  const user = await User.findOne({ phone });
+  if (!user || !user.phoneVerified || !user.active) return res.status(401).json({ message: "No active verified account found for this phone number" });
+  const code = String(crypto.randomInt(100000, 1000000));
+  user.authOtpHash = await bcrypt.hash(code, 10);
+  user.authOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  await user.save();
+  const sent = await sendSms(phone, `DoctorBD login code: ${code}. It expires in 5 minutes.`);
+  if (!sent?.success) {
+    user.authOtpHash = undefined; user.authOtpExpiresAt = undefined; await user.save();
+    return res.status(502).json({ message: "Unable to send login OTP. Please try again." });
+  }
+  res.json({ ok: true, message: "Login code sent to your phone." });
+}
+
+export async function verifyPhoneLoginOtp(req, res) {
+  const phone = normalizePhone(req.body?.phone);
+  const code = String(req.body?.otp || "").trim();
+  const user = await User.findOne({ phone });
+  if (!user || !user.authOtpHash || !user.authOtpExpiresAt || user.authOtpExpiresAt < new Date()) return res.status(400).json({ message: "Invalid or expired login code" });
+  if (!await bcrypt.compare(code, user.authOtpHash)) return res.status(400).json({ message: "Invalid or expired login code" });
+  if (!user.active) return res.status(403).json({ message: "Account suspended" });
+  user.authOtpHash = undefined; user.authOtpExpiresAt = undefined; await user.save();
+  if (user.role === "doctor") {
+    const d = await Doctor.findOne({ user: user._id }).select("verified");
+    if (!d?.verified) return res.status(403).json({ message: "Doctor account is waiting for administrator approval." });
+  }
+  if (user.role === "hospital") {
+    const h = await Hospital.findOne({ user: user._id }).select("verified");
+    if (!h?.verified) return res.status(403).json({ message: "Hospital account is waiting for administrator approval." });
+  }
+  return res.json({ token: signUser(user), user: publicUser(user) });
+}
+
+
+export async function requestEmailVerification(req, res) {
+  const user = await User.findById(req.user.id);
+  if (!user) return res.status(404).json({ message: 'Account not found.' });
+  const code = String(crypto.randomInt(100000, 1000000));
+  user.emailOtpHash = await bcrypt.hash(code, 10);
+  user.emailOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  await user.save();
+  try {
+    await sendEmail(user.email, 'DoctorBD email verification', `Your DoctorBD verification code is ${code}. It expires in 10 minutes.`);
+  } catch (error) {
+    user.emailOtpHash = undefined; user.emailOtpExpiresAt = undefined; await user.save();
+    return res.status(502).json({ message: error.message || 'Unable to send verification email.' });
+  }
+  res.json({ ok: true, message: 'Verification code sent to your email.' });
+}
+
+export async function verifyEmail(req, res) {
+  const code = String(req.body?.otp || '').trim();
+  const user = await User.findById(req.user.id);
+  if (!user || !user.emailOtpHash || !user.emailOtpExpiresAt || user.emailOtpExpiresAt < new Date()) return res.status(400).json({ message: 'Invalid or expired email verification code.' });
+  if (!await bcrypt.compare(code, user.emailOtpHash)) return res.status(400).json({ message: 'Invalid or expired email verification code.' });
+  user.emailVerified = true; user.emailOtpHash = undefined; user.emailOtpExpiresAt = undefined; await user.save();
+  res.json({ ok: true, emailVerified: true, message: 'Email verified successfully.' });
+}
 
 /* =========================================================
    CURRENT USER
@@ -1108,6 +1178,9 @@ export async function requestPhoneOtp(
       });
     }
 
+    const duplicate = await User.findOne({ phone: cleanPhone, _id: { $ne: user._id } });
+    if (duplicate) return res.status(409).json({ message: 'Phone number is already registered.' });
+
 
     const code = String(
       crypto.randomInt(
@@ -1137,10 +1210,14 @@ export async function requestPhoneOtp(
     await user.save();
 
 
-    await sendSms(
+    const sent = await sendSms(
       cleanPhone,
       `DoctorBD verification code: ${code}. It expires in 5 minutes.`
     );
+    if (!sent?.success) {
+      user.otpHash = undefined; user.otpExpiresAt = undefined; await user.save();
+      return res.status(502).json({ message: 'Unable to send verification SMS.' });
+    }
 
 
     return res.json({

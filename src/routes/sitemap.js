@@ -19,11 +19,11 @@ const escapeXml = (value = "") =>
 router.get("/sitemap.xml", async (req, res) => {
   try {
     const [doctors, hospitals] = await Promise.all([
-      Doctor.find({})
+      Doctor.find({ verified: true })
         .select("_id slug updatedAt")
         .lean(),
 
-      Hospital.find({})
+      Hospital.find({ verified: true })
         .select("_id slug updatedAt")
         .lean(),
     ]);

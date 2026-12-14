@@ -4,6 +4,8 @@ import multer from "multer";
 import {
   register,
   login,
+  requestPhoneLoginOtp,
+  verifyPhoneLoginOtp,
   me,
   updateProfile,
   changePassword,
@@ -19,6 +21,8 @@ import {
   requestPasswordResetOtp,
   verifyPasswordResetOtp,
   resetPasswordByPhone,
+  requestEmailVerification,
+  verifyEmail,
 } from "../controllers/auth.js";
 
 import * as pub from "../controllers/public.js";
@@ -30,8 +34,13 @@ import * as comm from "../controllers/communication.js";
 import * as notif from "../controllers/notifications.js";
 import { auth, roles } from "../utils/auth.js";
 import * as contact from "../controllers/contact.js";
+import * as hospitalRegistration from "../controllers/hospitalRegistration.js";
 
 const r = Router();
+
+r.get("/hospital-registration/:token", hospitalRegistration.inviteInfo);
+r.post("/hospital-registration/:token", hospitalRegistration.registerHospital);
+r.post("/hospital-registration", hospitalRegistration.registerHospital);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -87,6 +96,12 @@ r.post(
   "/auth/login",
   login
 );
+
+r.post("/auth/email/request-verification", auth, requestEmailVerification);
+r.post("/auth/email/verify", auth, verifyEmail);
+
+r.post("/auth/phone-login/request-otp", requestPhoneLoginOtp);
+r.post("/auth/phone-login/verify-otp", verifyPhoneLoginOtp);
 
 
 /* =========================================================
@@ -162,7 +177,6 @@ r.post(
 r.post(
   "/auth/phone/request-otp",
   auth,
-  roles("patient"),
   requestPhoneOtp
 );
 
@@ -175,7 +189,6 @@ r.post(
 r.post(
   "/auth/phone/verify-otp",
   auth,
-  roles("patient"),
   verifyPhoneOtp
 );
 
@@ -394,6 +407,8 @@ r.patch(
 /* =========================================================
    ADMIN HOSPITALS
    ========================================================= */
+
+r.post("/admin/hospitals/invite", auth, roles("admin"), hospitalRegistration.createInvite);
 
 r.get(
   "/admin/hospitals",
@@ -698,6 +713,8 @@ r.get(
   roles("doctor"),
   doc.appointments
 );
+
+r.get("/doctor/stats", auth, roles("doctor"), doc.stats);
 
 
 r.patch(
