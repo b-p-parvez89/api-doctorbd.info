@@ -48,7 +48,14 @@ function getSearchTerms(value) {
 export async function doctors(req, res) {
   const q = { verified: true };
 
-  if (req.query.specialty) q.specialty = new RegExp(req.query.specialty, 'i');
+  if (req.query.specialty) {
+    const terms = getSearchTerms(req.query.specialty);
+    q.$and = [{
+      $or: terms.map(term => ({
+        specialty: new RegExp(escapeRegex(term), 'i'),
+      })),
+    }];
+  }
   if (req.query.city) q.city = new RegExp(req.query.city, 'i');
   if (req.query.location) q.location = new RegExp(req.query.location, 'i');
   if (req.query.hospital) q.hospitals = req.query.hospital;
