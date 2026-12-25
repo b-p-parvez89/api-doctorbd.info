@@ -32,7 +32,7 @@ export async function updateProfile(req, res) {
   }
 
   for (const k of [
-    'name', 'specialty', 'qualification', 'experience', 'address', 'city',
+    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city',
     'location', 'fee', 'phone', 'gender', 'bio', 'scheduleDays',
     'scheduleStart', 'scheduleEnd'
   ]) {

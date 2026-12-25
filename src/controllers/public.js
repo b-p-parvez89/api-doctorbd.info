@@ -58,7 +58,12 @@ export async function doctors(req, res) {
   }
   if (req.query.city) q.city = new RegExp(req.query.city, 'i');
   if (req.query.location) q.location = new RegExp(req.query.location, 'i');
-  if (req.query.hospital) q.hospitals = req.query.hospital;
+  if (req.query.hospital) {
+    const hospital = mongoose.Types.ObjectId.isValid(req.query.hospital)
+      ? await Hospital.findById(req.query.hospital).select("_id")
+      : await Hospital.findOne({ slug: req.query.hospital }).select("_id");
+    q.hospitals = hospital?._id || null;
+  }
 
   if (req.query.search) {
     const terms = getSearchTerms(req.query.search);
@@ -72,7 +77,7 @@ export async function doctors(req, res) {
   }
 
   const items = await Doctor.find(q)
-    .select('slug name specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
+    .select('slug slugVersion name englishName specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
     .populate('chamberHospital', 'name city location')
     .sort({ name: 1 });
 
@@ -89,11 +94,14 @@ export async function doctors(req, res) {
 }
 
 export async function doctor(req, res) {
-  const doctorQuery = { verified: true, $or: [{ slug: req.params.id }] };
+  const doctorQuery = {
+    verified: true,
+    $or: [{ slug: req.params.id }, { previousSlugs: req.params.id }],
+  };
   if (mongoose.Types.ObjectId.isValid(req.params.id)) {
     doctorQuery.$or.push({ _id: req.params.id });
   }
-  const d = await Doctor.findOne(doctorQuery).select('slug name specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
+  const d = await Doctor.findOne(doctorQuery).select('slug slugVersion name englishName specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
     .populate('chamberHospital', 'name city location');
 
   if (!d) return res.status(404).json({ message: 'Doctor not found' });
@@ -138,7 +146,10 @@ export async function hospitals(req, res) {
 }
 
 export async function hospital(req, res) {
-  const hospitalQuery = { verified: true, $or: [{ slug: req.params.id }] };
+  const hospitalQuery = {
+    verified: true,
+    $or: [{ slug: req.params.id }, { previousSlugs: req.params.id }],
+  };
   if (mongoose.Types.ObjectId.isValid(req.params.id)) {
     hospitalQuery.$or.push({ _id: req.params.id });
   }

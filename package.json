@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "seed": "node src/utils/seed.js"
+    "seed": "node src/utils/seed.js",
+    "migrate:seo-slugs": "node src/utils/migrateSeoSlugs.js"
   },
   "dependencies": {
     "bcryptjs": "latest",

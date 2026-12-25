@@ -7,6 +7,7 @@ import { notify, notifyAdmins } from '../utils/notify.js';
 import { sendSms } from '../utils/sms.js';
 import { uploadBuffer } from '../utils/cloudinary.js';
 import { BANGLADESH_CITIES, SPECIALTIES } from '../utils/cities.js';
+import { uniqueSlug } from '../utils/slug.js';
 
 function normalizeDoctorBio(value) {
   if (value === undefined || value === null) return value;
@@ -117,8 +118,8 @@ export async function addDoctor(req, res) {
   if (!h) return res.status(404).json({ message: 'Hospital profile not found' });
 
   const b = req.body;
-  if (!b.name || !b.email || !b.password || !b.specialty) {
-    return res.status(400).json({ message: 'Name, email, password and specialist are required' });
+  if (!b.name || !b.englishName || !b.email || !b.password || !b.specialty) {
+    return res.status(400).json({ message: 'Name, English name, email, password and specialist are required' });
   }
   if (!validSpecialty(b.specialty)) {
     return res.status(400).json({ message: 'Invalid specialist' });
@@ -148,10 +149,19 @@ export async function addDoctor(req, res) {
   }
 
   let d = await Doctor.findOne({ user: user._id });
-  if (!d) d = new Doctor({ user: user._id, name: b.name });
+  if (!d) {
+    d = new Doctor({
+      user: user._id,
+      name: b.name,
+      englishName: b.englishName,
+      slug: await uniqueSlug(Doctor, b.englishName, [b.specialty, b.city]),
+      slugVersion: 2,
+    });
+  }
 
   Object.assign(d, {
     name: b.name,
+    englishName: b.englishName || d.englishName,
     specialty: b.specialty,
     qualification: b.qualification,
     experience: b.experience,
@@ -209,7 +219,7 @@ export async function updateDoctor(req, res) {
   }
 
   for (const k of [
-    'name', 'specialty', 'qualification', 'experience', 'address', 'city',
+    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city',
     'location', 'fee', 'phone', 'gender', 'bio', 'scheduleDays',
     'scheduleStart', 'scheduleEnd'
   ]) {

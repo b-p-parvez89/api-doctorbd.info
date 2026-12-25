@@ -6,10 +6,8 @@ import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import routes from './routes/index.js';
 import sitemapRouter from "./routes/sitemap.js";
+import legacyRedirectsRouter from "./routes/legacyRedirects.js";
 import { connectDB } from './config/db.js';
-import Doctor from './models/Doctor.js';
-import Hospital from './models/Hospital.js';
-import { uniqueSlug } from './utils/slug.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -56,6 +54,7 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(morgan('combined'));
 app.use("/", sitemapRouter);
+app.use("/", legacyRedirectsRouter);
 app.use('/api/v1/auth', rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
@@ -100,22 +99,8 @@ app.use('/api/v1', routes);
 app.use(notFound);
 app.use(errorHandler);
 
-async function ensureSeoSlugs() {
-  const doctors = await Doctor.find({ $or: [{ slug: { $exists: false } }, { slug: "" }] }).select("_id name");
-  for (const d of doctors) {
-    d.slug = await uniqueSlug(Doctor, d.name, d._id);
-    await d.save();
-  }
-  const hospitals = await Hospital.find({ $or: [{ slug: { $exists: false } }, { slug: "" }] }).select("_id name");
-  for (const h of hospitals) {
-    h.slug = await uniqueSlug(Hospital, h.name, h._id);
-    await h.save();
-  }
-}
-
 connectDB()
-  .then(async () => {
-    await ensureSeoSlugs();
+  .then(() => {
     app.listen(PORT, '0.0.0.0', () => {
       `Server running on port ${PORT}`
     });

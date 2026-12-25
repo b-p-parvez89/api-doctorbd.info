@@ -102,6 +102,7 @@ export async function createHospital(req, res) {
   const hospitalLoginUrl = `${process.env.DOCTORBD_WEB_URL}/login`;
   const {
     name,
+    englishName,
     email,
     password,
     phone,
@@ -118,9 +119,9 @@ export async function createHospital(req, res) {
     .trim()
     .toLowerCase();
 
-  if (!String(name || "").trim() || !normalizedEmail || !password) {
+  if (!String(name || "").trim() || !String(englishName || "").trim() || !normalizedEmail || !password) {
     return res.status(400).json({
-      message: "Hospital name, email and password are required",
+      message: "Hospital name, English name, email and password are required",
     });
   }
 
@@ -146,11 +147,17 @@ export async function createHospital(req, res) {
   });
 
   try {
-    const hospitalSlug = await uniqueSlug(Hospital, String(name).trim());
+    const hospitalSlug = await uniqueSlug(
+      Hospital,
+      String(englishName).trim(),
+      [city],
+    );
     const h = await Hospital.create({
       user: u._id,
       name: String(name).trim(),
+      englishName: String(englishName).trim(),
       slug: hospitalSlug,
+      slugVersion: 2,
       email: normalizedEmail,
       phone,
       address,
@@ -253,12 +260,9 @@ export async function updateHospital(req, res) {
     });
   }
 
-  if (req.body.name && req.body.name !== h.name) {
-    h.slug = await uniqueSlug(Hospital, req.body.name, h._id);
-  }
-
   const fields = [
     "name",
+    "englishName",
     "email",
     "phone",
     "address",
@@ -462,6 +466,7 @@ async function createOrUpdateDoctor(req, id = null) {
   const body = req.body || {};
   const {
     name,
+    englishName,
     email,
     password,
     specialty,
@@ -488,8 +493,8 @@ async function createOrUpdateDoctor(req, id = null) {
     ? [...new Set(body.hospitals.map((x) => String(x).trim()).filter(Boolean))]
     : [];
 
-  if (!String(name || "").trim() || !normalizedEmail || !specialty) {
-    return { error: "Name, email and specialist are required" };
+  if (!String(name || "").trim() || !normalizedEmail || !specialty || (!id && !String(englishName || "").trim())) {
+    return { error: "Name, English name, email and specialist are required" };
   }
 
   if (!SPECIALTIES.includes(specialty)) {
@@ -558,10 +563,17 @@ async function createOrUpdateDoctor(req, id = null) {
   }
 
   if (!d) {
-    d = new Doctor({ user: u._id, name: String(name).trim() });
-    d.slug = await uniqueSlug(Doctor, String(name).trim());
-  } else if (String(name).trim() !== d.name) {
-    d.slug = await uniqueSlug(Doctor, String(name).trim(), d._id);
+    d = new Doctor({
+      user: u._id,
+      name: String(name).trim(),
+      englishName: String(englishName).trim(),
+      slug: await uniqueSlug(
+        Doctor,
+        String(englishName).trim(),
+        [specialty, city],
+      ),
+      slugVersion: 2,
+    });
   }
 
   const days = Array.isArray(scheduleDays) ? scheduleDays : [];
@@ -569,6 +581,7 @@ async function createOrUpdateDoctor(req, id = null) {
   Object.assign(d, {
     user: u._id,
     name: String(name).trim(),
+    englishName: String(englishName || d.englishName || "").trim(),
     specialty,
     qualification,
     experience:
