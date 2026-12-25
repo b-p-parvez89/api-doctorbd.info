@@ -12,6 +12,7 @@ import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
+app.set('trust proxy', 1);
 const allowedOrigins = [
   ...(process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
@@ -89,6 +90,7 @@ app.get('/api/v1', (req, res) => res.json({
     auth: '/api/auth',
     doctors: '/api/doctors',
     hospitals: '/api/hospitals',
+    ambulances: '/api/ambulances',
     appointments: '/api/appointments',
     notifications: '/api/notifications',
   },

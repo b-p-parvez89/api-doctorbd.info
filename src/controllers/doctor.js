@@ -8,6 +8,7 @@ import Prescription from '../models/Prescription.js';
 import { uploadBuffer } from '../utils/cloudinary.js';
 import { notify } from '../utils/notify.js';
 import { BANGLADESH_CITIES, SPECIALTIES } from '../utils/cities.js';
+import { isValidDistrictUpazila } from '../utils/bangladeshLocation.js';
 
 async function own(req) {
   return Doctor.findOne({ user: req.user.id });
@@ -30,9 +31,15 @@ export async function updateProfile(req, res) {
   if (req.body.specialty !== undefined && !SPECIALTIES.includes(req.body.specialty)) {
     return res.status(400).json({ message: 'Invalid specialist' });
   }
+  if (!isValidDistrictUpazila(
+    req.body.district !== undefined ? req.body.district : d.district,
+    req.body.upazila !== undefined ? req.body.upazila : d.upazila,
+  )) {
+    return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
+  }
 
   for (const k of [
-    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city',
+    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city', 'district', 'upazila',
     'location', 'fee', 'phone', 'gender', 'bio', 'scheduleDays',
     'scheduleStart', 'scheduleEnd'
   ]) {

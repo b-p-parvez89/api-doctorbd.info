@@ -3,7 +3,9 @@ import Doctor from '../models/Doctor.js';
 import Hospital from '../models/Hospital.js';
 import Schedule from '../models/Schedule.js';
 import Appointment from '../models/Appointment.js';
+import User, { BLOOD_GROUPS } from '../models/User.js';
 import { BANGLADESH_CITIES, SPECIALTIES } from '../utils/cities.js';
+import { DISTRICT_UPAZILAS } from '../data/bangladeshUpazilas.mjs';
 
 
 const SPECIALTY_SEARCH_ALIASES = {
@@ -57,6 +59,8 @@ export async function doctors(req, res) {
     }];
   }
   if (req.query.city) q.city = new RegExp(req.query.city, 'i');
+  if (req.query.district) q.district = new RegExp(escapeRegex(req.query.district), 'i');
+  if (req.query.upazila) q.upazila = new RegExp(escapeRegex(req.query.upazila), 'i');
   if (req.query.location) q.location = new RegExp(req.query.location, 'i');
   if (req.query.hospital) {
     const hospital = mongoose.Types.ObjectId.isValid(req.query.hospital)
@@ -77,8 +81,8 @@ export async function doctors(req, res) {
   }
 
   const items = await Doctor.find(q)
-    .select('slug slugVersion name englishName specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
-    .populate('chamberHospital', 'name city location')
+    .select('slug slugVersion name englishName specialty qualification experience address city district upazila location fee image verified hospital phone chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo updatedAt')
+    .populate('chamberHospital', 'name city district upazila location address phone')
     .sort({ name: 1 });
 
   // Expose only the doctor's active chamber hospital to public/patient views.
@@ -101,8 +105,8 @@ export async function doctor(req, res) {
   if (mongoose.Types.ObjectId.isValid(req.params.id)) {
     doctorQuery.$or.push({ _id: req.params.id });
   }
-  const d = await Doctor.findOne(doctorQuery).select('slug slugVersion name englishName specialty qualification experience city location fee image verified hospital chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo')
-    .populate('chamberHospital', 'name city location');
+  const d = await Doctor.findOne(doctorQuery).select('slug slugVersion name englishName specialty qualification experience address city district upazila location fee image verified hospital phone chamberHospital hospitals scheduleDays scheduleStart scheduleEnd availability bio seo updatedAt')
+    .populate('chamberHospital', 'name city district upazila location address phone');
 
   if (!d) return res.status(404).json({ message: 'Doctor not found' });
 
@@ -134,11 +138,15 @@ export async function hospitals(req, res) {
     q.$or = [
       { name: new RegExp(req.query.search, 'i') },
       { city: new RegExp(req.query.search, 'i') },
+      { district: new RegExp(escapeRegex(req.query.search), 'i') },
+      { upazila: new RegExp(escapeRegex(req.query.search), 'i') },
       { location: new RegExp(req.query.search, 'i') },
     ];
   }
 
   if (req.query.city) q.city = new RegExp(req.query.city, 'i');
+  if (req.query.district) q.district = new RegExp(escapeRegex(req.query.district), 'i');
+  if (req.query.upazila) q.upazila = new RegExp(escapeRegex(req.query.upazila), 'i');
 
   res.json({
     items: await Hospital.find(q).sort({ name: 1 }),
@@ -165,6 +173,50 @@ export async function meta(req, res) {
     cities: BANGLADESH_CITIES,
     specialties: SPECIALTIES,
   });
+}
+
+export async function bloodDonors(req, res) {
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+  const query = {
+    role: 'patient',
+    active: true,
+    phoneVerified: true,
+    bloodDonor: true,
+  };
+
+  if (req.query.bloodGroup) {
+    if (!BLOOD_GROUPS.includes(req.query.bloodGroup)) {
+      return res.status(400).json({ message: 'Select a valid blood group.' });
+    }
+    query.bloodGroup = req.query.bloodGroup;
+  }
+  if (req.query.district) {
+    if (!Object.prototype.hasOwnProperty.call(DISTRICT_UPAZILAS, req.query.district)) {
+      return res.status(400).json({ message: 'Select a valid district.' });
+    }
+    query.district = req.query.district;
+  }
+  if (req.query.upazila) {
+    const validUpazila = req.query.district
+      ? DISTRICT_UPAZILAS[req.query.district]?.includes(req.query.upazila)
+      : Object.values(DISTRICT_UPAZILAS).some((upazilas) => upazilas.includes(req.query.upazila));
+    if (!validUpazila) {
+      return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
+    }
+    query.upazila = req.query.upazila;
+  }
+
+  const [total, items] = await Promise.all([
+    User.countDocuments(query),
+    User.find(query)
+      .select('name phone bloodGroup district upazila updatedAt')
+      .sort({ name: 1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+  ]);
+
+  res.json({ items, total, page, pages: Math.ceil(total / limit) });
 }
 
 export async function schedule(req, res) {

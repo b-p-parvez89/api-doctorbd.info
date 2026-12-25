@@ -9,6 +9,8 @@ import { signUser } from "../utils/auth.js";
 import { uploadBuffer } from "../utils/cloudinary.js";
 import { sendSms } from "../utils/sms.js";
 import { sendEmail } from "../utils/email.js";
+import { BLOOD_GROUPS } from "../models/User.js";
+import { isValidDistrictUpazila, normalizeDistrict } from "../utils/bangladeshLocation.js";
 
 
 /* =========================================================
@@ -24,6 +26,10 @@ const publicUser = (u) => ({
   avatar: u.avatar,
   phoneVerified: u.phoneVerified,
   emailVerified: u.emailVerified,
+  bloodDonor: u.bloodDonor,
+  bloodGroup: u.bloodGroup,
+  district: u.district,
+  upazila: u.upazila,
 });
 
 
@@ -67,6 +73,10 @@ export async function register(req, res) {
       email,
       password,
       phone,
+      bloodDonor = false,
+      bloodGroup,
+      district,
+      upazila,
     } = req.body;
 
     const cleanName = String(name || "").trim();
@@ -107,6 +117,18 @@ export async function register(req, res) {
         message: "Phone number is required",
       });
     }
+
+    if (typeof bloodDonor !== "boolean") {
+      return res.status(400).json({ message: "Choose whether you want to donate blood." });
+    }
+    if (bloodDonor && !BLOOD_GROUPS.includes(bloodGroup)) {
+      return res.status(400).json({ message: "Select a valid blood group to join the donor directory." });
+    }
+    if (bloodDonor && (!district || !upazila || !isValidDistrictUpazila(district, upazila))) {
+      return res.status(400).json({ message: "Choose a valid district and upazila to join the donor directory." });
+    }
+    const donorDistrict = bloodDonor ? normalizeDistrict(district) : undefined;
+    const donorUpazila = bloodDonor ? String(upazila).trim() : undefined;
 
 
     /* -----------------------------
@@ -163,6 +185,8 @@ export async function register(req, res) {
       ),
 
       role: "patient",
+      bloodDonor,
+      ...(bloodDonor ? { bloodGroup, district: donorDistrict, upazila: donorUpazila } : {}),
 
       phoneVerified: false,
 
@@ -748,9 +772,13 @@ export async function updateProfile(
   res
 ) {
   try {
+    const currentUser = await User.findById(req.user.id).select("phone");
+    if (!currentUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
     const allowed = [
       "name",
-      "phone",
       "gender",
       "age",
       "address",
@@ -769,6 +797,41 @@ export async function updateProfile(
       }
     }
 
+    if (req.body.phone !== undefined) {
+      const phone = normalizePhone(req.body.phone);
+      updates.phone = phone;
+      if (phone !== currentUser.phone) {
+        updates.phoneVerified = false;
+      }
+    }
+
+    if (
+      req.body.bloodDonor !== undefined ||
+      req.body.bloodGroup !== undefined ||
+      req.body.district !== undefined ||
+      req.body.upazila !== undefined
+    ) {
+      if (req.user.role !== "patient") {
+        return res.status(403).json({ message: "Only patient accounts can join the blood donor directory." });
+      }
+      if (typeof req.body.bloodDonor !== "boolean") {
+        return res.status(400).json({ message: "Choose whether you want to donate blood." });
+      }
+      updates.bloodDonor = req.body.bloodDonor;
+      if (req.body.bloodDonor) {
+        if (!BLOOD_GROUPS.includes(req.body.bloodGroup)) {
+          return res.status(400).json({ message: "Select a valid blood group to join the donor directory." });
+        }
+        const district = normalizeDistrict(req.body.district);
+        const upazila = String(req.body.upazila || "").trim();
+        if (!district || !upazila || !isValidDistrictUpazila(district, upazila)) {
+          return res.status(400).json({ message: "Choose a valid district and upazila to join the donor directory." });
+        }
+        updates.bloodGroup = req.body.bloodGroup;
+        updates.district = district;
+        updates.upazila = upazila;
+      }
+    }
 
     /* -----------------------------
        Email

@@ -5,6 +5,7 @@ import HospitalInvite from '../models/HospitalInvite.js';
 import User from '../models/User.js';
 import { notifyAdmins } from '../utils/notify.js';
 import { uniqueSlug } from '../utils/slug.js';
+import { isValidDistrictUpazila, normalizeDistrict } from '../utils/bangladeshLocation.js';
 
 const tokenHash = value => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -27,10 +28,11 @@ export async function registerHospital(req, res) {
     ? await HospitalInvite.findOne({ tokenHash: tokenHash(req.params.token), usedAt: null, expiresAt: { $gt: new Date() } })
     : null;
   if (req.params.token && !invite) return res.status(404).json({ message: 'This registration link is invalid or expired.' });
-  const { name, englishName, email, phone, password, address, city, location } = req.body || {};
+  const { name, englishName, email, phone, password, address, city, district, upazila, location } = req.body || {};
   const cleanEmail = String(email || invite?.email || '').trim().toLowerCase();
   if (!name?.trim() || !englishName?.trim() || !cleanEmail || !password || String(password).length < 8) return res.status(400).json({ message: 'Hospital name, English name, email and a password of at least 8 characters are required.' });
   if (invite?.email && cleanEmail !== invite.email) return res.status(400).json({ message: 'Use the email address this link was issued to.' });
+  if (!isValidDistrictUpazila(district, upazila)) return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
   if (await User.findOne({ $or: [{ email: cleanEmail }, ...(phone ? [{ phone: String(phone).trim() }] : [])] })) return res.status(409).json({ message: 'Email or phone number is already registered.' });
   const user = await User.create({ name: name.trim(), email: cleanEmail, phone: String(phone || '').trim(), passwordHash: await bcrypt.hash(password, 12), role: 'hospital', active: true, phoneVerified: false });
   let hospital;
@@ -45,6 +47,8 @@ export async function registerHospital(req, res) {
       phone,
       address,
       city,
+      district: normalizeDistrict(district),
+      upazila,
       location,
       verified: false,
     });

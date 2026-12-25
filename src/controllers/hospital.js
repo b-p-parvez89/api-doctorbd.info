@@ -8,6 +8,7 @@ import { sendSms } from '../utils/sms.js';
 import { uploadBuffer } from '../utils/cloudinary.js';
 import { BANGLADESH_CITIES, SPECIALTIES } from '../utils/cities.js';
 import { uniqueSlug } from '../utils/slug.js';
+import { isValidDistrictUpazila } from '../utils/bangladeshLocation.js';
 
 function normalizeDoctorBio(value) {
   if (value === undefined || value === null) return value;
@@ -46,8 +47,14 @@ export async function updateProfile(req, res) {
   if (!validCity(req.body.city)) {
     return res.status(400).json({ message: 'Invalid Bangladesh city/district' });
   }
+  if (!isValidDistrictUpazila(
+    req.body.district !== undefined ? req.body.district : h.district,
+    req.body.upazila !== undefined ? req.body.upazila : h.upazila,
+  )) {
+    return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
+  }
 
-  for (const k of ['name', 'phone', 'address', 'city', 'location', 'departments', 'emergency']) {
+  for (const k of ['name', 'phone', 'address', 'city', 'district', 'upazila', 'location', 'departments', 'emergency']) {
     if (req.body[k] !== undefined) h[k] = req.body[k];
   }
 
@@ -127,6 +134,9 @@ export async function addDoctor(req, res) {
   if (!validCity(b.city)) {
     return res.status(400).json({ message: 'Invalid Bangladesh city/district' });
   }
+  if (!isValidDistrictUpazila(b.district, b.upazila)) {
+    return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
+  }
 
   let user = await User.findOne({ email: b.email.toLowerCase().trim() });
   if (user && user.role !== 'doctor') {
@@ -167,6 +177,8 @@ export async function addDoctor(req, res) {
     experience: b.experience,
     address: b.address,
     city: b.city,
+    district: b.district ?? d.district,
+    upazila: b.upazila ?? d.upazila,
     location: b.location,
     fee: Number(b.fee || 0),
     phone: b.phone,
@@ -214,12 +226,18 @@ export async function updateDoctor(req, res) {
   if (req.body.city !== undefined && !validCity(req.body.city)) {
     return res.status(400).json({ message: 'Invalid Bangladesh city/district' });
   }
+  if (!isValidDistrictUpazila(
+    req.body.district !== undefined ? req.body.district : d.district,
+    req.body.upazila !== undefined ? req.body.upazila : d.upazila,
+  )) {
+    return res.status(400).json({ message: 'Choose an upazila from the selected district.' });
+  }
   if (req.body.specialty !== undefined && !validSpecialty(req.body.specialty)) {
     return res.status(400).json({ message: 'Invalid specialist' });
   }
 
   for (const k of [
-    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city',
+    'name', 'englishName', 'specialty', 'qualification', 'experience', 'address', 'city', 'district', 'upazila',
     'location', 'fee', 'phone', 'gender', 'bio', 'scheduleDays',
     'scheduleStart', 'scheduleEnd'
   ]) {

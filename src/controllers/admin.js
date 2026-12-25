@@ -12,6 +12,8 @@ import { notify, notifyAdmins } from "../utils/notify.js";
 import { uploadBuffer } from "../utils/cloudinary.js";
 import { uniqueSlug } from "../utils/slug.js";
 import { BANGLADESH_CITIES, SPECIALTIES } from "../utils/cities.js";
+import { isValidDistrictUpazila } from "../utils/bangladeshLocation.js";
+import { permanentlyDeleteEntities } from "../utils/permanentDelete.js";
 
 function normalizeDoctorBio(value) {
   if (value === undefined || value === null) return value;
@@ -108,6 +110,8 @@ export async function createHospital(req, res) {
     phone,
     address,
     city,
+    district,
+    upazila,
     location,
     departments = [],
     emergency = false,
@@ -128,6 +132,11 @@ export async function createHospital(req, res) {
   if (!cityOk(city)) {
     return res.status(400).json({
       message: "Select a valid Bangladesh city/district",
+    });
+  }
+  if (!isValidDistrictUpazila(district, upazila)) {
+    return res.status(400).json({
+      message: "Choose an upazila from the selected district.",
     });
   }
 
@@ -162,6 +171,8 @@ export async function createHospital(req, res) {
       phone,
       address,
       city,
+      district,
+      upazila,
       location,
       departments: Array.isArray(departments) ? departments : [],
       emergency: !!emergency,
@@ -259,6 +270,14 @@ export async function updateHospital(req, res) {
       message: "Invalid Bangladesh city/district",
     });
   }
+  if (!isValidDistrictUpazila(
+    req.body.district !== undefined ? req.body.district : h.district,
+    req.body.upazila !== undefined ? req.body.upazila : h.upazila,
+  )) {
+    return res.status(400).json({
+      message: "Choose an upazila from the selected district.",
+    });
+  }
 
   const fields = [
     "name",
@@ -267,6 +286,8 @@ export async function updateHospital(req, res) {
     "phone",
     "address",
     "city",
+    "district",
+    "upazila",
     "location",
     "departments",
     "emergency",
@@ -321,39 +342,12 @@ export async function deleteHospital(req, res) {
     });
   }
 
-  const doctors = await Doctor.find({
-    hospitals: h._id,
-  }).select("_id user");
-
-  await Doctor.updateMany(
-    {
-      hospitals: h._id,
-    },
-    {
-      $pull: {
-        hospitals: h._id,
-      },
-    },
-  );
-
-  await Appointment.deleteMany({
-    hospital: h._id,
-  });
-
-  await Hospital.deleteOne({
-    _id: h._id,
-  });
-
-  if (h.user) {
-    await User.deleteOne({
-      _id: h.user,
-    });
+  const linkedUser = h.user ? await User.findById(h.user).select("role") : null;
+  if (linkedUser?.role === "admin") {
+    return res.status(403).json({ message: "Admin accounts cannot be deleted from hospital management." });
   }
 
-  for (const d of doctors) {
-    await syncHospitalCount(d._id);
-  }
-
+  await permanentlyDeleteEntities({ userId: h.user, hospitalId: h._id });
   res.json({
     ok: true,
   });
@@ -411,6 +405,12 @@ export async function listDoctors(req, res) {
 
   if (req.query.city) {
     q.city = new RegExp(req.query.city, "i");
+  }
+  if (req.query.district) {
+    q.district = new RegExp(req.query.district, "i");
+  }
+  if (req.query.upazila) {
+    q.upazila = new RegExp(req.query.upazila, "i");
   }
 
   if (req.query.hospital) {
@@ -474,6 +474,8 @@ async function createOrUpdateDoctor(req, id = null) {
     experience,
     address,
     city,
+    district,
+    upazila,
     location,
     fee,
     image,
@@ -503,6 +505,9 @@ async function createOrUpdateDoctor(req, id = null) {
 
   if (!cityOk(city)) {
     return { error: "Invalid Bangladesh city/district" };
+  }
+  if (!isValidDistrictUpazila(district, upazila)) {
+    return { error: "Choose an upazila from the selected district." };
   }
 
   // A doctor may only be assigned to real hospitals.
@@ -588,6 +593,8 @@ async function createOrUpdateDoctor(req, id = null) {
       experience === "" || experience == null ? undefined : Number(experience),
     address,
     city,
+    district: district ?? d.district,
+    upazila: upazila ?? d.upazila,
     location,
     fee: fee === "" || fee == null ? 0 : Number(fee),
     image: typeof image === "string" ? image : d.image,
@@ -674,18 +681,12 @@ export async function deleteDoctor(req, res) {
     });
   }
 
-  await Doctor.deleteOne({
-    _id: d._id,
-  });
-
-  if (d.user) {
-    await User.deleteOne({
-      _id: d.user,
-    });
+  const linkedUser = d.user ? await User.findById(d.user).select("role") : null;
+  if (linkedUser?.role === "admin") {
+    return res.status(403).json({ message: "Admin accounts cannot be deleted from doctor management." });
   }
 
-  await Promise.all((d.hospitals || []).map(syncHospitalCount));
-
+  await permanentlyDeleteEntities({ userId: d.user, doctorId: d._id });
   res.json({
     ok: true,
   });
@@ -1128,6 +1129,19 @@ export async function listUsers(req, res) {
   res.json({
     items,
   });
+}
+
+export async function deleteUser(req, res) {
+  const user = await User.findById(req.params.id).select("role");
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
+  }
+  if (user.role === "admin") {
+    return res.status(403).json({ message: "Admin accounts cannot be deleted from user management." });
+  }
+
+  await permanentlyDeleteEntities({ userId: user._id });
+  res.json({ ok: true });
 }
 
 // --------------------------------------------------

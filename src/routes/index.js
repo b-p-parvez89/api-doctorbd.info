@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import rateLimit from "express-rate-limit";
 
 import {
   register,
@@ -35,6 +36,7 @@ import * as notif from "../controllers/notifications.js";
 import { auth, roles } from "../utils/auth.js";
 import * as contact from "../controllers/contact.js";
 import * as hospitalRegistration from "../controllers/hospitalRegistration.js";
+import * as ambulance from "../controllers/ambulance.js";
 
 const r = Router();
 
@@ -47,6 +49,42 @@ const upload = multer({
   limits: {
     fileSize: 20 * 1024 * 1024,
   },
+});
+
+const ambulanceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 6 * 1024 * 1024,
+    files: 2,
+    fields: 12,
+    fieldSize: 10 * 1024,
+  },
+  fileFilter(req, file, callback) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
+      const error = new Error("Upload a JPG, PNG, or WebP image.");
+      error.status = 400;
+      return callback(error);
+    }
+    callback(null, true);
+  },
+});
+const ambulanceUploadFields = ambulanceUpload.fields([
+  { name: "ambulanceImage", maxCount: 1 },
+  { name: "drivingLicenseImage", maxCount: 1 },
+]);
+const handleAmbulanceUpload = (req, res, next) => {
+  ambulanceUploadFields(req, res, (error) => {
+    if (!error) return next();
+    const status = error.status || (error.code?.startsWith("LIMIT_") ? 400 : 500);
+    return res.status(status).json({ message: error.message || "Image upload failed." });
+  });
+};
+const ambulanceRegistrationLimit = rateLimit({
+  windowMs: 30 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many submissions. Please try again later." },
 });
 
 
@@ -222,6 +260,17 @@ r.get(
   pub.hospital
 );
 
+r.get("/blood-donors", pub.bloodDonors);
+
+r.post(
+  "/ambulances/register",
+  ambulanceRegistrationLimit,
+  handleAmbulanceUpload,
+  ambulance.register,
+);
+r.get("/ambulances", ambulance.listPublic);
+r.get("/ambulances/:id", ambulance.getPublic);
+
 r.get(
   "/schedules/:doctorId",
   pub.schedule
@@ -395,6 +444,13 @@ r.get(
   admin.listUsers
 );
 
+r.delete(
+  "/admin/users/:id",
+  auth,
+  roles("admin"),
+  admin.deleteUser
+);
+
 
 r.patch(
   "/admin/users/:id/status",
@@ -465,6 +521,20 @@ r.patch(
   roles("admin"),
   admin.verifyHospital
 );
+
+/* =========================================================
+   ADMIN AMBULANCES
+   ========================================================= */
+
+r.get("/admin/ambulances", auth, roles("admin"), ambulance.listAdmin);
+r.patch(
+  "/admin/ambulances/:id",
+  auth,
+  roles("admin"),
+  handleAmbulanceUpload,
+  ambulance.updateAdmin,
+);
+r.delete("/admin/ambulances/:id", auth, roles("admin"), ambulance.deleteAdmin);
 
 
 /* =========================================================
